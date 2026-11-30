@@ -2,8 +2,16 @@ import math
 import socket
 import tkinter as tk
 
-ESP_IP = "10.189.200.168"   # <-- coloque o IP exibido no Monitor Serial do ESP32
+ESP_IP = "172.23.11.168"   # <-- coloque o IP exibido no Monitor Serial do ESP32
 ESP_PORT = 4210
+
+# RPM nominal de cada motor, na MESMA ordem de WHEEL_ANGLES (M1, M2, M3)
+# RPM nominal de cada motor, na MESMA ordem de WHEEL_ANGLES (M1, M2, M3)
+MOTOR_RPM = [300.0, 300.0, 100.0]   # <-- ajuste conforme qual motor é o de 100 RPM
+
+# Fator de equalização: todos passam a render como o motor mais lento
+RPM_MIN = min(MOTOR_RPM)
+MOTOR_SCALE = [RPM_MIN / r for r in MOTOR_RPM]   # -> [0.333, 0.333, 1.0]
 
 WHEEL_ANGLES = [
     math.radians(60.0),
@@ -35,8 +43,15 @@ def compute_motors(lx: float, ly: float, rx: float, turbo: bool):
     w *= gain
 
     raw = [-math.sin(a) * vx + math.cos(a) * vy + w for a in WHEEL_ANGLES]
+
+    # Normaliza para não passar de 1.0 (1.0 = velocidade máxima do motor de 100 RPM)
     max_v = max([1.0] + [abs(x) for x in raw])
-    return [round(x / max_v, 3) for x in raw]
+    norm = [x / max_v for x in raw]
+
+    # Converte a velocidade desejada para o comando de cada motor,
+    # compensando o RPM diferente de cada um
+    out = [n * s for n, s in zip(norm, MOTOR_SCALE)]
+    return [round(x, 3) for x in out]
 
 class VirtualStick:
     def __init__(self, parent, size=180, color="#4af"):
