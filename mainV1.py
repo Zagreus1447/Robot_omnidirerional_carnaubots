@@ -2,17 +2,10 @@ import math
 import socket
 import tkinter as tk
 
-ESP_IP = "172.23.11.168"   # <-- coloque o IP exibido no Monitor Serial do ESP32
+ESP_IP = "172.23.11.168"   # <-- IP exibido no Monitor Serial do ESP32
 ESP_PORT = 4210
 
-# RPM nominal de cada motor, na MESMA ordem de WHEEL_ANGLES (M1, M2, M3)
-# RPM nominal de cada motor, na MESMA ordem de WHEEL_ANGLES (M1, M2, M3)
-MOTOR_RPM = [300.0, 300.0, 100.0]   # <-- ajuste conforme qual motor é o de 100 RPM
-
-# Fator de equalização: todos passam a render como o motor mais lento
-RPM_MIN = min(MOTOR_RPM)
-MOTOR_SCALE = [RPM_MIN / r for r in MOTOR_RPM]   # -> [0.333, 0.333, 1.0]
-
+# Ângulos das rodas (M1, M2, M3). A equalização de RPM é feita no ESP32.
 WHEEL_ANGLES = [
     math.radians(60.0),
     math.radians(180.0),
@@ -44,14 +37,9 @@ def compute_motors(lx: float, ly: float, rx: float, turbo: bool):
 
     raw = [-math.sin(a) * vx + math.cos(a) * vy + w for a in WHEEL_ANGLES]
 
-    # Normaliza para não passar de 1.0 (1.0 = velocidade máxima do motor de 100 RPM)
+    # Normaliza para não passar de 1.0, mantendo a proporção entre as rodas
     max_v = max([1.0] + [abs(x) for x in raw])
-    norm = [x / max_v for x in raw]
-
-    # Converte a velocidade desejada para o comando de cada motor,
-    # compensando o RPM diferente de cada um
-    out = [n * s for n, s in zip(norm, MOTOR_SCALE)]
-    return [round(x, 3) for x in out]
+    return [round(x / max_v, 3) for x in raw]
 
 class VirtualStick:
     def __init__(self, parent, size=180, color="#4af"):
@@ -61,7 +49,8 @@ class VirtualStick:
         self.x = 0.0
         self.y = 0.0
 
-        self.canvas = tk.Canvas(parent, width=size, height=size, bg="#222", highlightthickness=2, highlightbackground="#444")
+        self.canvas = tk.Canvas(parent, width=size, height=size, bg="#222",
+                                highlightthickness=2, highlightbackground="#444")
         self.canvas.create_oval(8, 8, size - 8, size - 8, outline="#555", width=2)
         knob_r = 24
         self.knob = self.canvas.create_oval(
@@ -84,7 +73,8 @@ class VirtualStick:
         self.y = -dy
         kx = self.r + dx * self.max_d
         ky = self.r + dy * self.max_d
-        self.canvas.coords(self.knob, kx - self.knob_r, ky - self.knob_r, kx + self.knob_r, ky + self.knob_r)
+        self.canvas.coords(self.knob, kx - self.knob_r, ky - self.knob_r,
+                           kx + self.knob_r, ky + self.knob_r)
 
     def _reset(self, _event):
         self.x = 0.0
@@ -105,7 +95,8 @@ class App:
 
         top = tk.Frame(root, bg="#111")
         top.pack(pady=8)
-        tk.Label(top, text=f"Destino: {ESP_IP}:{ESP_PORT}", fg="#aaa", bg="#111", font=("Arial", 11)).pack()
+        tk.Label(top, text=f"Destino: {ESP_IP}:{ESP_PORT}", fg="#aaa", bg="#111",
+                 font=("Arial", 11)).pack()
 
         pads = tk.Frame(root, bg="#111")
         pads.pack(padx=16, pady=10)
@@ -116,10 +107,12 @@ class App:
         btns = tk.Frame(pads, bg="#111")
         btns.grid(row=0, column=1, padx=8)
 
-        self.btn_turbo = tk.Button(btns, text="TURBO: OFF", bg="#333", fg="#fff", width=12, height=2, command=self.toggle_turbo)
+        self.btn_turbo = tk.Button(btns, text="TURBO: OFF", bg="#333", fg="#fff",
+                                   width=12, height=2, command=self.toggle_turbo)
         self.btn_turbo.pack(pady=6)
 
-        self.btn_stop = tk.Button(btns, text="PARAR", bg="#a22", fg="#fff", width=12, height=2, command=self.do_stop)
+        self.btn_stop = tk.Button(btns, text="PARAR", bg="#a22", fg="#fff",
+                                  width=12, height=2, command=self.do_stop)
         self.btn_stop.pack(pady=6)
 
         self.right = VirtualStick(pads, color="#fa4")
@@ -129,7 +122,8 @@ class App:
 
     def toggle_turbo(self):
         self.turbo = not self.turbo
-        self.btn_turbo.config(text=f"TURBO: {'ON' if self.turbo else 'OFF'}", bg="#d80" if self.turbo else "#333")
+        self.btn_turbo.config(text=f"TURBO: {'ON' if self.turbo else 'OFF'}",
+                              bg="#d80" if self.turbo else "#333")
 
     def do_stop(self):
         self.stopped = True
@@ -138,10 +132,8 @@ class App:
     def _loop(self):
         if not self.stopped:
             m1, m2, m3 = compute_motors(self.left.x, self.left.y, self.right.x, self.turbo)
-            msg = f"M,{m1},{m2},{m3}\n".encode()
-            sock.sendto(msg, (ESP_IP, ESP_PORT))
+            sock.sendto(f"M,{m1},{m2},{m3}\n".encode(), (ESP_IP, ESP_PORT))
         else:
-            # Se o usuário mexer em algum stick, libera a parada automaticamente
             if abs(self.left.x) > 0.05 or abs(self.left.y) > 0.05 or abs(self.right.x) > 0.05:
                 self.stopped = False
                 sock.sendto(b"R\n", (ESP_IP, ESP_PORT))
